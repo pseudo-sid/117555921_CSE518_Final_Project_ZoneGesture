@@ -17,7 +17,8 @@ the same recordings.
 | **Circle** clockwise / anticlockwise | Volume up / down: one step per 60° while you keep turning |
 
 Contents: [How it works](#how-it-works) · [Running a demo](#running-a-demo) ·
-[How the code was created](#how-the-code-was-created) · [Repository layout](#repository-layout) ·
+[How the code was created](#how-the-code-was-created) · [Code structure](#code-structure) ·
+[Repository layout](#repository-layout) ·
 [Licences](#licences)
 
 ---
@@ -231,6 +232,81 @@ measurements, ground rules and next steps.
 **Not built yet:** the trained classifier, histogram-shape features (the second research
 question: do raw histograms separate gestures that distance alone confuses?), and the
 user-study app. Gesture recordings are not included in this repository (participant data).
+
+---
+
+## Code structure
+
+All ZoneGesture code is in `tmf8829/HCI_Project/`. One live frame passes through these modules
+in order. Each arrow is a plain Python object, so every stage can be run and tested on its own.
+
+```
+client/ ──(ZeroMQ, port 5560)──► stream.decode ──► features.frame_features ──► RuleRecognizer.update ──► action_map ──► adb
+          binary 2-part message   (rows, cols,       FrameFeatures                Gesture | None        "next", "volume_up", …
+                                   zones[N, bins])
+```
+
+### Data types between stages
+
+| Object | Defined in | Contents |
+|---|---|---|
+| stream message | `zonegesture/stream.py` | JSON header `{frame_number, rows, cols, bins, dtype}` + raw `uint32` counts, zone `i` at row `i // cols`, col `i % cols` |
+| `zones` | (numpy array) | `rows*cols × bins` histogram counts for one frame |
+| `FrameFeatures` | `zonegesture/features.py` | `t`, per-zone maps `A` (amplitude above background), `D` (depth in bins), `M` (hand mask); `n_present` (zones covered), centroid `cx`, `cy` (0–1), mean hand `depth` |
+| `Gesture` | `zonegesture/recognizer.py` | `label` (`PUSH`, `SWIPE_LEFT`, `CIRCLE_CW`, …), time `t`, `info` dict (measured values, e.g. depth change, sweep angle) |
+| action | `config/gesture_config.json` | string per gesture, `ACTION_<LABEL>`: `play_pause`, `next`, `previous_track`, `volume_up`, `volume_down`, or `null` |
+
+### Modules
+
+**`zonegesture/`: the app**
+
+| File | Role | Main entry points |
+|---|---|---|
+| `stream.py` | Wire format for the histogram stream (live 5560, synthetic 5561) | `encode(frame_number, zones, rows, cols)`, `decode(parts) -> (frame_number, rows, cols, zones)`; also reads the older single-JSON message |
+| `features.py` | Frame → hand features. Background model, per-zone peak and its sub-bin depth (3-bin centroid), hand mask, centroid, grid orientation | `Background(n_frames)` (`add`, `ready`, `mean`), `frame_features(zones, rows, cols, bg_mean, cfg, t) -> FrameFeatures`, `orient(map, cfg)`; `DETECT_MODE` "background" or "depth" |
+| `recognizer.py` | Features → gestures. A small state machine (NO HAND / TRACKING / ANCHORED / REFRACTORY) with the rules for swipe, push (anchored and approach), pull, dwell, circle and knob mode | `RuleRecognizer(cfg)`: `update(f) -> Gesture or None`, `state`, `reset()` |
+| `action_map.py` | Gesture → phone action | `action_for(label, cfg)`, `make_backend("log" or "adb", cfg, serial)`, `AdbBackend.run(action)` (one persistent `adb shell`; keys in `ADB_KEYCODES`), `LogBackend` (dry run), `online_devices()` |
+| `app.py` | PySide6 + pyqtgraph live app. A `Worker` in a background thread receives frames and runs features + recognizer, and sends Qt signals (`frame`, `gesture`, `status`). `MainWindow` draws the heatmap, state and event log, and runs the action | `python -m zonegesture.app [--endpoint] [--action log or adb] [--adb-serial]` |
+| `synth.py` | Fake sensor: makes frames with a hand blob at a given position and depth, scripts each gesture's path, and publishes them | `make_frame(rng, hand)`, `path(name, fps)`, `python -m zonegesture.synth --loop` |
+| `record.py` | Labelled recorder: saves raw takes as `recordings/<participant>/<session>/<time>_<label>.npz` plus a `.json` sidecar | `python -m zonegesture.record --participant P01 --session S1` |
+
+**`client/`: from the sensor server to port 5560**
+
+| File | Role |
+|---|---|
+| `tmf8829_zeromq_client_48x32.py` | Modified ams client (the one used for the demo). It configures the sensor from `cfg_client_48x32.json` (zone mode `preconfig`, histograms on), parses histograms with the ams parser, and publishes them on 5560. |
+| `tmf8829_stream_client.py` + `histo_decode.py` | Lean client. Same setup, but `decode_result_set(data)` unpacks the server's binary frames with numpy (24-bit bins, sub-frame placement) and publishes the binary format. |
+| `check_stream.py` | Prints grid size, bins and frame rate of whatever is on 5560. |
+| `cfg_client_48x32.json` | Sensor mode and measurement settings (currently `CMD_LOAD_CFG_16X16`). |
+
+**Other folders**
+
+| Path | Role |
+|---|---|
+| `config/gesture_config.json` | Every threshold, timing and gesture→action mapping in one flat JSON, each with a `_source` note: measured (and on which data) or starting value |
+| `tools/measure_push_circle.py` | Replays recordings through the recognizer: what fires per take, hand size in zones, and the values behind the push/circle boundaries |
+| `tools/export_repo.py` | Builds this repository from the development tree |
+| `tests/` | `test_pipeline.py`: synthetic gestures end to end, the push/circle/knob rules, and actions. `test_histo_decode.py`: bit-exact match against the ams parser. `test_stream.py`, `test_record.py` |
+| `versions/` | Earlier recognizer versions, each runnable on its own (`python -m zonegesture.app` inside the folder) |
+| `docs/user_feedback.md` | User feedback and the changes it led to |
+
+### Where to change things
+
+- **Tune a gesture:** edit its keys in `config/gesture_config.json`, e.g. `SWIPE_FRAC`,
+  `PUSH_APPROACH_BINS` or `CIRCLE_STEP_DEG`, and update the key's `_source` note. Check the
+  change on recordings with `tools/measure_push_circle.py`, then run `pytest`.
+- **Remap a gesture:** set `ACTION_<LABEL>` in the config. Possible actions are the keys of
+  `ADB_KEYCODES` in `action_map.py`. A tuple there sends several keys, `ACTION_REPEAT_GAP_MS`
+  apart.
+- **Add a gesture:** add a rule in `RuleRecognizer.update` (or a helper like `_circle`) that
+  returns `self._fire("LABEL", t, ...)`, its thresholds in the config, an `ACTION_LABEL`, a
+  scripted path in `synth.path` and a test in `tests/test_pipeline.py`.
+- **Replace the rules with a trained model:** the app only uses `update(FrameFeatures) ->
+  Gesture | None` and `state`. Any class with that interface can be passed to `Worker` instead of
+  `RuleRecognizer`.
+- **Change the sensor mode:** set `preconfig` in `client/cfg_client_48x32.json`. The ams name
+  must match exactly, e.g. `CMD_LOAD_CFG_16X16` with a capital X. Every module takes the grid
+  size from the stream.
 
 ---
 
