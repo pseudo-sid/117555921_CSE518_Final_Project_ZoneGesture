@@ -20,10 +20,47 @@ the same recordings.
 
 *The ZoneGesture app, here fed by the synthetic sensor (`zonegesture.synth`, 32×48 grid) with the dry-run `log` backend. Left: per-zone amplitude above background, with the hand's centroid (red dot). Right: the last gesture (PUSH, just recognized), the action sent (`play_pause`), the recognizer state, frame rate and hand size, hand-detection settings, the background recapture button and the event log.*
 
-Contents: [How it works](#how-it-works) · [Running a demo](#running-a-demo) ·
+Contents: [Demo video](#demo-video) · [How it works](#how-it-works) · [Running a demo](#running-a-demo) ·
 [How the code was created](#how-the-code-was-created) · [Code structure](#code-structure) ·
 [Repository layout](#repository-layout) ·
 [Licences](#licences)
+
+---
+
+## Demo video
+
+> **Not recorded yet.** The link will be added here once the live demo has been recorded.
+
+### What the video shows
+
+1. **Setup:** the TMF8829 board on USB, the phone on USB with Spotify playing, and the
+   three terminals (server, client, app) starting.
+2. **Background capture:** the app shows "capturing background", then "ready", with no hand in
+   view.
+3. **Play / pause:** push toward the sensor and hold. Spotify pauses, then resumes on the next
+   push.
+4. **Next track:** wave right to left. Spotify skips forward.
+5. **Previous track:** wave left to right. Spotify goes back a track, not just to the start of
+   the song (feedback F2).
+6. **Volume knob:** circle clockwise, then anticlockwise. The phone's volume bar moves step by
+   step while the hand turns, and stops when the hand stops (F3).
+7. **No false play/pause:** a few random waves over the sensor. Nothing toggles (F5).
+
+### How to record it
+
+- Show the app and the phone screen side by side. Mirror the phone with `scrcpy` and record the
+  desktop with OBS; a second camera or phone filming the hand over the sensor helps viewers.
+- Keep the app's "Last gesture" label and event log visible, so each action can be matched to
+  its gesture.
+- If the sensor frame rate drops while recording, run `scrcpy` with lighter settings (see Troubleshooting), for example:
+  `scrcpy --max-size 800 --max-fps 15`.
+
+### How to add it here
+
+- **Short clip:** edit this README on github.com and drag the `.mp4` into the editor. GitHub
+  uploads it and inserts a link that plays inline.
+- **Longer video:** upload it (for example as an unlisted YouTube video), then link a frame of it:
+  `[![ZoneGesture demo](docs/app_screenshot.png)](https://VIDEO-LINK)`.
 
 ---
 
