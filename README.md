@@ -16,6 +16,10 @@ the same recordings.
 | **Swipe** (whole-hand wave) left → right | Previous track (sent as two "previous" presses) |
 | **Circle** clockwise / anticlockwise | Volume up / down: one step per 60° while you keep turning |
 
+![ZoneGesture app: zone heatmap with the hand blob and its centroid, PUSH just recognized, action and event log on the right](docs/app_screenshot.png)
+
+*The ZoneGesture app, here fed by the synthetic sensor (`zonegesture.synth`, 32×48 grid) with the dry-run `log` backend. Left: per-zone amplitude above background, with the hand's centroid (red dot). Right: the last gesture (PUSH, just recognized), the action sent (`play_pause`), the recognizer state, frame rate and hand size, hand-detection settings, the background recapture button and the event log.*
+
 Contents: [How it works](#how-it-works) · [Running a demo](#running-a-demo) ·
 [How the code was created](#how-the-code-was-created) · [Code structure](#code-structure) ·
 [Repository layout](#repository-layout) ·
