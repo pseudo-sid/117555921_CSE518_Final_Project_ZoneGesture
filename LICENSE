@@ -20,9 +20,3 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
----
-
-This licence covers the ZoneGesture code in tmf8829/HCI_Project/, except
-tmf8829/HCI_Project/client/tmf8829_zeromq_client_48x32.py, which is a modified
-copy of ams OSRAM code. That file, and everything else under tmf8829/ and
-packages/, is copyright ams OSRAM AG under the MIT licence in LICENSES-MIT.TXT.
