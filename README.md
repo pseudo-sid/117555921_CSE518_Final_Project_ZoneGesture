@@ -29,38 +29,14 @@ Contents: [Demo video](#demo-video) · [How it works](#how-it-works) · [Running
 
 ## Demo video
 
-> **Not recorded yet.** The link will be added here once the live demo has been recorded.
+**[▶ Watch / download the demo video](https://github.com/pseudo-sid/117555921_CSE518_Final_Project_ZoneGesture/releases/download/demo-video/Final_Video.mov)**
+(`Final_Video.mov`, QuickTime, 154.5 MB, the original unedited file). It is attached to the
+[`demo-video` release](https://github.com/pseudo-sid/117555921_CSE518_Final_Project_ZoneGesture/releases/tag/demo-video)
+because GitHub does not accept files over 100 MB in the repository itself. Download it and open
+it with any video player.
 
-### What the video shows
-
-1. **Setup:** the TMF8829 board on USB, the phone on USB with Spotify playing, and the
-   three terminals (server, client, app) starting.
-2. **Background capture:** the app shows "capturing background", then "ready", with no hand in
-   view.
-3. **Play / pause:** push toward the sensor and hold. Spotify pauses, then resumes on the next
-   push.
-4. **Next track:** wave right to left. Spotify skips forward.
-5. **Previous track:** wave left to right. Spotify goes back a track, not just to the start of
-   the song (feedback F2).
-6. **Volume knob:** circle clockwise, then anticlockwise. The phone's volume bar moves step by
-   step while the hand turns, and stops when the hand stops (F3).
-7. **No false play/pause:** a few random waves over the sensor. Nothing toggles (F5).
-
-### How to record it
-
-- Show the app and the phone screen side by side. Mirror the phone with `scrcpy` and record the
-  desktop with OBS; a second camera or phone filming the hand over the sensor helps viewers.
-- Keep the app's "Last gesture" label and event log visible, so each action can be matched to
-  its gesture.
-- If the sensor frame rate drops while recording, run `scrcpy` with lighter settings (see Troubleshooting), for example:
-  `scrcpy --max-size 800 --max-fps 15`.
-
-### How to add it here
-
-- **Short clip:** edit this README on github.com and drag the `.mp4` into the editor. GitHub
-  uploads it and inserts a link that plays inline.
-- **Longer video:** upload it (for example as an unlisted YouTube video), then link a frame of it:
-  `[![ZoneGesture demo](docs/app_screenshot.png)](https://VIDEO-LINK)`.
+**Project pitch:** [`docs/ZoneGesture_CSE518_Project_Pitch.pptx`](docs/ZoneGesture_CSE518_Project_Pitch.pptx),
+the slides from the project pitch (motivation, approach, what is new and how it is evaluated).
 
 ---
 
@@ -128,6 +104,15 @@ adb devices
 
 Your phone should be listed as `device`. If it shows `unauthorized`, accept the USB-debugging
 prompt on the phone. Start a song in Spotify.
+
+> **Background subtraction comes first.** Before you test any gesture, the app must capture the
+> background: the sensor's return with **no hand in view** (room, desk, cover glass and the
+> sensor's own noise floor). It subtracts this from every frame, so only the hand is left. If the
+> background is skipped, or captured with a hand or arm in view, that noise and those static
+> returns are read as a hand, and gestures misfire or never fire. Recapture it (the "Recapture
+> background (hand away)" button) whenever the sensor, its mount or the scene changes. The same
+> applies to recordings: start each session with an `idle` take, which
+> `tools/measure_push_circle.py` uses as the background.
 
 ### 3. Start the sensor: three terminals, each with the venv active
 
@@ -202,6 +187,10 @@ from the first frames), then the synth.
 | Volume steps too fast or too slow | Change `CIRCLE_STEP_DEG` (60 = 6 steps per turn) in the config. |
 
 ### Tests and data tools
+
+The unit tests (`pytest`) use synthetic frames and need no background capture. Any test with the
+real sensor, live or from recordings, does: capture the background with the hand out of view first
+(see the note above).
 
 ```powershell
 cd tmf8829\HCI_Project
@@ -357,6 +346,7 @@ client/ ──(ZeroMQ, port 5560)──► stream.decode ──► features.fram
 LICENSE                           MIT licence for ZoneGesture
 LICENSES-MIT.TXT, README_ams.md   ams OSRAM driver licence and readme
 requirements.txt
+docs/                             app screenshot, project pitch slides
 packages/                         ams wheels (aos_com, corefw_c)
 tmf8829/                          ams TMF8829 Python driver: only the files this project uses
   zeromq/                         ams ZeroMQ sensor server (unmodified)

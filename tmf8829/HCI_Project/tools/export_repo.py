@@ -46,7 +46,7 @@ AMS_FILES = [
     "tmf8829/zeromq/tmf8829_zeromq_server_core.py",
 ]
 SKIP_DIRS = {"recordings", ".venv", "__pycache__", ".pytest_cache", ".git"}
-SKIP_SUFFIXES = {".pdf", ".pyc", ".zip"}
+SKIP_SUFFIXES = {".pdf", ".pyc", ".zip", ".mov", ".mp4", ".pptx"}  # video: GitHub release; deck: docs/ in the repo
 
 
 def main(target):
