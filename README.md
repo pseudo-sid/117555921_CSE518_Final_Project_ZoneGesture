@@ -4,46 +4,73 @@ CSE518 Foundations of HCI, Stony Brook University (Prof. Xiaojun Bi). Final proj
 Siddharth Singh.
 
 ZoneGesture recognizes mid-air hand gestures over an ams OSRAM **TMF8829** direct
-time-of-flight sensor and turns them into media controls on an Android phone, sent over `adb`.
-It works from the **raw per-zone histograms**, not just the one distance per zone that the
-firmware reports. Both kinds of features can then be compared offline on the same recordings.
+time-of-flight (dToF) sensor and turns them into media controls on an Android phone, sent over
+`adb`. It works from the **raw per-zone histograms** the sensor can stream, not only the single
+distance per zone the firmware reports. Both kinds of features can then be compared offline on
+the same recordings.
 
 | Gesture | Action |
 |---|---|
-| Push: hand toward the sensor, then held still | Play / pause |
-| Swipe (hand wave) right → left | Next track |
-| Swipe (hand wave) left → right | Previous track (sent as two "previous" presses) |
-| Circle clockwise / anticlockwise | Volume up / down, one step per 60° while turning |
+| **Push**: hand toward the sensor, then held still | Play / pause |
+| **Swipe** (whole-hand wave) right → left | Next track |
+| **Swipe** (whole-hand wave) left → right | Previous track (sent as two "previous" presses) |
+| **Circle** clockwise / anticlockwise | Volume up / down: one step per 60° while you keep turning |
 
-The live pipeline: sensor (USB shield board) → ams ZeroMQ server → our client (histograms on
-`tcp://127.0.0.1:5560`) → ZoneGesture app (background subtraction, per-zone peak, rule-based
-recognizer) → `adb shell input keyevent` → phone. Gestures have been tuned live in **16×16 zone
-mode** (about 6 fps).
+Contents: [How it works](#how-it-works) · [Running a demo](#running-a-demo) ·
+[How the code was created](#how-the-code-was-created) · [Repository layout](#repository-layout) ·
+[Licences](#licences)
 
-## Repository layout
+---
+
+## How it works
 
 ```
-LICENSES-MIT.TXT, README_ams.md   ams OSRAM driver licence and readme
-packages/                         ams wheels (aos_com, corefw_c)
-tmf8829/                          ams TMF8829 Python driver: only the files this project uses
-  zeromq/                         ams ZeroMQ sensor server (unmodified)
-  HCI_Project/                    ZoneGesture (this project's own code)
-    zonegesture/                  features, recognizer, live app, recorder, synthetic sensor, adb actions
-    client/                       sensor clients (modified copy of the ams client; lean numpy client)
-    config/gesture_config.json    every threshold and gesture→action mapping, each with its source
-    tools/                        offline analysis (measure_push_circle.py) and export_repo.py
-    tests/                        pytest suite (runs without hardware, on synthetic frames)
-    docs/user_feedback.md         user feedback and the changes it led to
-    versions/                     snapshots of earlier recognizer versions
-    CLAUDE.md                     detailed project notes and data contract
+TMF8829 on USB shield board
+   │  SPI over USB
+ams ZeroMQ server  (tmf8829/zeromq/tmf8829_zeromq_server.py, ports 5557/5558)
+   │  binary result + histogram frames
+our client         (tmf8829/HCI_Project/client/) → histograms on tcp://127.0.0.1:5560
+   │
+ZoneGesture app    (tmf8829/HCI_Project/zonegesture/app.py)
+   │  1. background: mean of the first 30 frames, captured with no hand in view
+   │  2. per zone: strongest return above background → hand amplitude and depth (in bins)
+   │  3. hand mask → centroid (x, y), mean depth, number of zones covered
+   │  4. rule-based recognizer: push / swipe / circle (+ dwell, pull, unused)
+   │
+adb shell input keyevent  →  phone media session (e.g. Spotify)
 ```
 
-The folder layout matches the ams driver's, because the sensor client loads `../../zeromq`
-relative to itself.
+- **Sensor mode.** The demo runs in **16×16 zones × 64 bins at about 5.6 fps**. With histograms
+  on, the sensor waits until each sub-frame has been read over USB. So the frame rate is set by
+  USB throughput, not by the measurement period. The user measured 48×32 at only 0.65–0.9 fps
+  and 8×8 high accuracy at 3.2 fps.
+- **Recognizer.** Hand-written rules in `zonegesture/recognizer.py`, with every threshold in
+  `config/gesture_config.json`. Each config key has a `_source` note saying whether its value was
+  measured (and on which recordings) or is still a starting value.
+  - **Push** needs the hand to end up still, either after moving in from out of view or after a
+    hover. A passing wave is never taken as a push.
+  - **Swipe** fires when the hand enters and leaves within 1.2 s, having crossed 60% of the grid.
+  - **Circle** fires after about 300° of turning at level depth. It then works like a knob: each
+    further 60° sends another volume step.
+- **Actions.** `zonegesture/action_map.py` keeps one `adb shell` open and writes
+  `input keyevent` commands to it: 85 play/pause, 87 next, 88 previous, 24/25 volume.
 
-## Setup (Windows)
+---
 
-Python 3.10 or newer. From the repository root:
+## Running a demo
+
+### What you need
+
+- TMF8829 EVM / shield board on USB, on a **Windows** PC. The ams server talks to the board
+  natively.
+- An Android phone with **USB debugging** on, connected by USB, with Spotify (or any player
+  with a media session) playing.
+- Python 3.10+ and Android platform-tools (`adb`) on PATH. On Windows:
+  `winget install Google.PlatformTools`.
+
+### 1. Install (once)
+
+From the repository root, in PowerShell:
 
 ```powershell
 python -m venv .venv
@@ -51,53 +78,189 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-For the phone: install Android platform-tools (`adb`), enable USB debugging, and keep a music
-app (e.g. Spotify) open with an active media session.
-
-## Run
-
-Without hardware (synthetic sensor), from `tmf8829\HCI_Project`:
+### 2. Check the phone
 
 ```powershell
-python -m pytest -q
+adb devices
+```
+
+Your phone should be listed as `device`. If it shows `unauthorized`, accept the USB-debugging
+prompt on the phone. Start a song in Spotify.
+
+### 3. Start the sensor: three terminals, each with the venv active
+
+**Terminal 1**, the ams server, from the repository root:
+
+```powershell
+python .\tmf8829\zeromq\tmf8829_zeromq_server.py
+```
+
+**Terminal 2**, the client, which sets 16×16 mode and publishes histograms on port 5560:
+
+```powershell
+cd tmf8829\HCI_Project
+python client\tmf8829_zeromq_client_48x32.py shieldboard
+```
+
+Optional check from another terminal in `tmf8829\HCI_Project`. It should print 16×16 zones,
+64 bins and about 5–6 frames/s:
+
+```powershell
+python client\check_stream.py
+```
+
+**Terminal 3**, the app. **Keep your hand away from the sensor until it says the background is
+ready** (about 5 s):
+
+```powershell
+cd tmf8829\HCI_Project
+python -m zonegesture.app --action adb
+```
+
+The event log should show `adb target: <your phone's serial>`.
+
+### 4. Perform the gestures
+
+Hold your hand above the sensor so that it shows up clearly on the app's heatmap.
+
+1. **Play / pause:** move the open hand toward the sensor and hold it still for a moment.
+2. **Next track:** wave the whole hand across from right to left, entering and leaving the view.
+3. **Previous track:** wave from left to right.
+4. **Volume:** draw circles, clockwise for up and anticlockwise for down. After the first full
+   circle, the volume keeps stepping as long as you keep turning. Stop or pull the hand away to
+   end.
+
+The app shows the zone heatmap, the hand state (NO HAND / TRACKING / ANCHORED / REFRACTORY),
+the last gesture and the action sent. Recording the screen with OBS, plus `scrcpy` for the
+phone screen, makes a good demo video.
+
+### Demo without hardware
+
+A synthetic sensor publishes scripted gestures on port 5561. The default `log` action only
+prints actions, so no phone is needed:
+
+```powershell
+cd tmf8829\HCI_Project
 python -m zonegesture.synth --endpoint tcp://127.0.0.1:5561 --loop
 python -m zonegesture.app --endpoint tcp://127.0.0.1:5561
 ```
 
-With the sensor and phone:
+Run the two app commands in separate terminals. Start the app first (it captures the background
+from the first frames), then the synth.
+
+### Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| Client prints "Only Logger and no measurement is running" | An earlier client crashed or was killed after connecting, and the server still holds it as the configuring client. Restart the server, then the client. |
+| `adb: more than one device/emulator` | The sensor server listens on port 5557, inside adb's emulator scan, so adb lists a fake offline `emulator-5556`. The app picks the single online device itself. In your own `adb` commands, add `-s <serial>`. |
+| Frame rate well below 5 fps | USB throughput or CPU in a VM. Use a fast USB cable and port, and close `scrcpy` and other heavy apps. The lean client (`client\tmf8829_stream_client.py shieldboard`) uses much less CPU per frame. |
+| Gestures never fire, or fire constantly | The background was captured with a hand in view. Press "Recapture background" with the hand away. |
+| Left/right are mirrored after remounting the sensor | Set `GRID_FLIP_X` (or `GRID_FLIP_Y` / `GRID_SWAP_XY`) in `config/gesture_config.json`. |
+| Volume steps too fast or too slow | Change `CIRCLE_STEP_DEG` (60 = 6 steps per turn) in the config. |
+
+### Tests and data tools
 
 ```powershell
-python .\tmf8829\zeromq\tmf8829_zeromq_server.py
 cd tmf8829\HCI_Project
-python client\tmf8829_zeromq_client_48x32.py shieldboard
-python -m zonegesture.app --action adb
-```
-
-Run the commands from the repository root, each in its own terminal. The server, the client and
-the app keep running. Keep your hand out of view until the app says the background is ready.
-The sensor mode is set by `preconfig` in `client\cfg_client_48x32.json` (currently
-`CMD_LOAD_CFG_16X16`).
-
-Record labelled gestures, then measure the push/circle boundaries on them:
-
-```powershell
+python -m pytest -q
 python -m zonegesture.record --participant P01 --session S1
 python tools\measure_push_circle.py recordings\P01\S1
 ```
 
-## Status and data
+- **Tests:** 57 tests, all without hardware. `test_record.py::test_record_and_save` is flaky on
+  Windows because of ZeroMQ connect timing.
+- **Recorder:** saves labelled raw-histogram takes.
+- **Measurement tool:** shows what fires on each take, and the push/circle boundary values. Use
+  it to set thresholds from data.
 
-- The rule-based recognizer works live. Its thresholds are in `config/gesture_config.json`, and
-  each one says whether it was measured (and on which recordings) or is still a starting value.
-- Feedback from users so far, and the changes it led to, are in
-  `tmf8829/HCI_Project/docs/user_feedback.md`.
-- Gesture recordings are **not** included in this repository (participant data). The recording
-  format is described in `CLAUDE.md`.
-- Not built yet: the trained classifier, the histogram-shape features, and the user-study app.
+---
+
+## How the code was created
+
+ZoneGesture was built in December 2026 on top of the ams OSRAM TMF8829 Python driver. It was
+developed with an AI coding assistant (Claude Code): the author set the goals, chose the
+gestures and design trade-offs, and ran every test that needed the sensor or the phone. The
+assistant wrote and tested code against those results. All tuning numbers come from the
+author's live checks or recordings, as noted in the config. The main steps:
+
+1. **Start from the vendor pipeline.** The ams driver already had a ZeroMQ server and an
+   example client. That client padded the stream to 8×8 zones, so we copied it
+   (`client/tmf8829_zeromq_client_48x32.py`) and changed it to publish the full histogram grid
+   of any zone mode on port 5560.
+2. **Data contract and offline-first design.** We defined a small stream format
+   (`zonegesture/stream.py`: JSON header plus raw uint32 counts) and a synthetic sensor
+   (`zonegesture/synth.py`) that scripts each gesture. The features, recognizer, app and tests
+   could then be built and tested before any hardware run.
+3. **Recognizer and live app.** We wrote a rule-based recognizer with all thresholds in one JSON
+   config, and a PySide6 + pyqtgraph app that keeps the receiving and recognition in a worker
+   thread, off the GUI thread.
+4. **Phone actions.** We added the `adb` backend using one persistent shell. We tested it
+   end to end on a real phone (Spotify), and found and fixed the fake `emulator-5556` problem
+   caused by the sensor server's port.
+5. **Frame rate.** At 48×32 the user measured under 1 fps. We traced this to USB readout:
+   with histograms on, frame numbers advance in sub-frame steps, so no frames were being
+   dropped. We moved to 16×16 (5.6 fps).
+   - We also wrote a lean client with a vectorized numpy decoder
+     (`client/histo_decode.py`). It is tested bit-for-bit against the ams parser for
+     8×8/16×16/32×32/48×32.
+   - It takes about 1 ms per frame against about 55 ms for the original client (timed offline
+     on test messages).
+6. **Live tuning by recording, not guessing.** We added a labelled recorder and
+   `tools/measure_push_circle.py`, which replays recordings through the recognizer.
+   - When push failed live, the recordings showed why: the author pushes by bringing the hand
+     in from out of view, while the rule expected a hover first.
+   - We added an "approach push" and set the push/circle boundaries between the values measured
+     on each gesture.
+7. **Iterating on user feedback.** Each change driven by feedback is logged with its data and
+   result in [`tmf8829/HCI_Project/docs/user_feedback.md`](tmf8829/HCI_Project/docs/user_feedback.md):
+   - push not detected (F1);
+   - swipe left only restarting the song in Spotify, fixed with a double "previous" press (F2);
+   - volume as a continuous knob to reduce arm fatigue (F3);
+   - swapped swipe directions (F4);
+   - users liking that a random wave never triggers play/pause (F5).
+8. **Things tried and dropped.** These are kept as notes or snapshots in `versions/`:
+   - a background model copied from the NLOS demo (median + MAD), which made no measurable
+     difference on recordings;
+   - a "depth mode" without background subtraction, still selectable in the app;
+   - sensor modes 48×32 and 8×8 high accuracy, both too slow.
+
+`tmf8829/HCI_Project/CLAUDE.md` has the detailed engineering notes: data contract, frame-rate
+measurements, ground rules and next steps.
+
+**Not built yet:** the trained classifier, histogram-shape features (the second research
+question: do raw histograms separate gestures that distance alone confuses?), and the
+user-study app. Gesture recordings are not included in this repository (participant data).
+
+---
+
+## Repository layout
+
+```
+LICENSE                           MIT licence for ZoneGesture
+LICENSES-MIT.TXT, README_ams.md   ams OSRAM driver licence and readme
+requirements.txt
+packages/                         ams wheels (aos_com, corefw_c)
+tmf8829/                          ams TMF8829 Python driver: only the files this project uses
+  zeromq/                         ams ZeroMQ sensor server (unmodified)
+  HCI_Project/                    ZoneGesture
+    zonegesture/                  features, recognizer, app, recorder, synthetic sensor, adb actions
+    client/                       sensor clients and the vectorized histogram decoder
+    config/gesture_config.json    thresholds and gesture→action map, each with its source
+    tools/                        measure_push_circle.py, export_repo.py
+    tests/                        pytest suite (no hardware needed)
+    docs/user_feedback.md         user feedback log
+    versions/                     snapshots of earlier recognizer versions
+    CLAUDE.md                     engineering notes
+```
+
+The folders follow the ams driver layout because the sensor client loads `../../zeromq`
+relative to itself.
 
 ## Licences
 
-- `tmf8829/` (except `tmf8829/HCI_Project/`), `packages/` and the ams-derived client
-  `tmf8829/HCI_Project/client/tmf8829_zeromq_client_48x32.py`: © ams OSRAM AG, MIT licence (see
-  `LICENSES-MIT.TXT`).
+- **ZoneGesture** (`tmf8829/HCI_Project/`): MIT, © 2026 Siddharth Singh. See `LICENSE`.
+- **ams OSRAM driver** (everything else under `tmf8829/`, `packages/`, and the ams-derived
+  client `tmf8829/HCI_Project/client/tmf8829_zeromq_client_48x32.py`): © ams OSRAM AG, MIT. See
+  `LICENSES-MIT.TXT`.
 - The ams EVM user guide is not redistributed; get it from ams OSRAM.

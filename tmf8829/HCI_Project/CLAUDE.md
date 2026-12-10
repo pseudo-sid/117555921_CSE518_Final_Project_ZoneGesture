@@ -318,3 +318,8 @@ python -m zonegesture.app --endpoint tcp://127.0.0.1:5560 [--action adb]
 python -m zonegesture.record --participant P01 --session S1
 python -m pytest -q
 ```
+
+Public repo: https://github.com/pseudo-sid/117555921_CSE518_Final_Project_ZoneGesture. It is a
+separate export folder (`..\..\..\117555921_CSE518_Final_Project_ZoneGesture`), not this tree:
+after changes, rerun `python tools\export_repo.py <that folder>`, then commit and push there.
+Recordings and the ams EVM PDF are never exported.
