@@ -1,0 +1,9 @@
+{
+    "preconfig": "CMD_LOAD_CFG_16X16",
+    "measure_cfg": {
+        "period": 33,                 
+        "iterations": 600,
+        "histograms": 1,
+        "publish" : 1                            
+    }
+}

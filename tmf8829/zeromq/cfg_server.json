@@ -1,0 +1,8 @@
+{
+    "preconfig": "CMD_LOAD_CFG_48X32_HIGH_ACCURACY",
+    "measure_cfg": {
+        "period": 33,
+        "iterations": 1800,
+        "histograms": 1
+    }
+}
